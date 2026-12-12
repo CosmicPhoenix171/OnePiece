@@ -3779,6 +3779,75 @@ function sheetValueAtPath(sheet, path) {
   return path.split('.').reduce((value, key) => value == null ? undefined : value[key], sheet);
 }
 
+function defaultAttackTargetId(sheet) {
+  const links = Array.isArray(state.combatTargetLinks) ? state.combatTargetLinks : [];
+  const link = links.find((entry) => entry?.from === `player:${sheet.id}`);
+  return link ? link.to : '';
+}
+
+function fillAttackTargets(card, sheet) {
+  const select = card.querySelector('[data-attack-target]');
+  if (!select) return;
+  const previous = select.value;
+  const targets = combatantList().filter((c) => c.enabled && c.id !== `player:${sheet.id}`);
+  select.replaceChildren();
+  targets.forEach((c) => {
+    const option = document.createElement('option');
+    option.value = c.id;
+    option.textContent = `${c.name} (AC ${c.ac})`;
+    option.dataset.ac = String(c.ac);
+    select.append(option);
+  });
+  const custom = document.createElement('option');
+  custom.value = 'custom';
+  custom.textContent = 'Type an AC';
+  select.append(custom);
+  const ids = targets.map((c) => c.id);
+  const fallback = defaultAttackTargetId(sheet);
+  select.value = previous && (previous === 'custom' || ids.includes(previous)) ? previous
+    : ids.includes(fallback) ? fallback
+    : ids[0] || 'custom';
+  const customAc = card.querySelector('.attack-custom-ac');
+  if (customAc) customAc.hidden = select.value !== 'custom';
+}
+
+function attackTargetInfo(card) {
+  const select = card.querySelector('[data-attack-target]');
+  if (!select || select.value === 'custom') {
+    const ac = Math.max(0, Number(card.querySelector('[data-attack-ac]')?.value) || 0);
+    return { name: 'target', ac };
+  }
+  const target = combatantList().find((c) => c.id === select.value);
+  if (!target) return { name: 'target', ac: 0 };
+  return { name: target.name, ac: Number(target.ac) || 0 };
+}
+
+function rollSignatureAttack(sheet, moveIndex, card) {
+  const move = sheet.moves[moveIndex];
+  if (!move) return null;
+  const style = Number(card.querySelector('[data-attack-style]')?.value) || 0;
+  const teamUp = card.querySelector('[data-attack-teamup]')?.checked ? 10 : 0;
+  const seenPenalty = (Math.max(0, Number(move.seen) || 0)) * 10;
+  const modifier = style + teamUp - seenPenalty;
+  const { die, rolls } = rollPlayerDice(100);
+  const total = die + modifier;
+  const target = attackTargetInfo(card);
+  const baseDamage = Math.max(0, total - target.ac);
+  const bonus = baseDamage > 0 ? Math.max(0, Number(move.number) || 0) : 0;
+  const damage = baseDamage + bonus;
+  const parts = [];
+  if (style) parts.push(`style +${style}`);
+  if (teamUp) parts.push(`team-up +${teamUp}`);
+  if (seenPenalty) parts.push(`seen it −${seenPenalty}`);
+  const rollText = rolls.length > 1 ? `${rolls.join(', ')} → kept ${die}` : String(die);
+  const detail = `${rollText}${parts.length ? ` (${parts.join(', ')})` : ''} = ${total} vs AC ${target.ac}`
+    + (damage > 0 ? ` → ${baseDamage}${bonus ? ` + ${bonus} move bonus` : ''} = ${damage} damage` : ' → miss, 0 damage');
+  sheet.moves.forEach((other, index) => {
+    other.seen = index === moveIndex ? (Math.max(0, Number(other.seen) || 0)) + 1 : 0;
+  });
+  return { move, die, rolls, modifier, total, target, damage, detail };
+}
+
 function moveSeenLabel(seen) {
   const repeats = Math.max(0, Number(seen) || 0);
   return repeats ? `−${repeats * 10} to roll` : 'No penalty';
@@ -4028,6 +4097,24 @@ function renderSheetHtml(pc, idx) {
                 <output data-style-points aria-live="polite">${esc(Math.max(0, Number(pc.stylePoints) || 0))}</output>
                 ${canEdit ? '<button type="button" data-sheet-action="style-delta" data-delta="1" aria-label="Add a Style Point">+</button>' : ''}
               </div>
+              ${canEdit ? `<div class="attack-options">
+                <span class="attack-options-title">Next attack</span>
+                <label>Target
+                  <select data-attack-target aria-label="Attack target"></select>
+                </label>
+                <label class="attack-custom-ac">Target AC
+                  <input type="number" data-attack-ac min="0" step="1" value="0" />
+                </label>
+                <label>Style
+                  <select data-attack-style aria-label="Style bonus">
+                    <option value="0">None</option>
+                    <option value="10">New idea (+10)</option>
+                    <option value="20">Table loves it (+20)</option>
+                  </select>
+                </label>
+                <label class="attack-teamup"><input type="checkbox" data-attack-teamup /> Team-up (+10)</label>
+                <output class="attack-result" data-attack-result aria-live="polite"></output>
+              </div>` : ''}
               <details class="style-points-rules">
                 <summary>How Style Points work</summary>
                 <ul>
@@ -4043,12 +4130,13 @@ function renderSheetHtml(pc, idx) {
             <div class="digital-moves">${pc.moves.map((move, index) => `
               <div class="digital-move">
                 <input type="text" data-sheet-path="moves.${index}.name" value="${esc(move.name)}" placeholder="Name" aria-label="Move ${index + 1} name"${disabled} />
-                <input type="number" data-sheet-path="moves.${index}.number" value="${esc(move.number)}" placeholder="Number" aria-label="Move ${index + 1} number" step="1"${disabled} />
+                <input type="number" data-sheet-path="moves.${index}.number" value="${esc(move.number)}" placeholder="+Dmg" aria-label="Move ${index + 1} bonus damage" title="Bonus damage added when this move hits" step="1"${disabled} />
                 <textarea data-sheet-path="moves.${index}.desc" rows="2" placeholder="What it does" aria-label="Move ${index + 1} description"${disabled}>${esc(move.desc)}</textarea>
                 ${canEdit ? `<button type="button" class="danger digital-move-remove" data-sheet-action="remove-move" data-row="${index}" aria-label="Remove Move ${index + 1}">×</button>` : ''}
                 <div class="digital-move-seen">
                   <span>Seen it: <output data-move-seen="${index}">${moveSeenLabel(move.seen)}</output></span>
-                  ${canEdit ? `<button type="button" data-sheet-action="move-seen" data-row="${index}" title="Used this move again, on any enemy">Used again</button>
+                  ${canEdit ? `<button type="button" class="gold digital-move-attack" data-sheet-action="move-attack" data-row="${index}" title="Roll d100, add bonuses, and work out damage">⚔ Attack</button>
+                  <button type="button" data-sheet-action="move-seen" data-row="${index}" title="Used this move again, on any enemy">Used again</button>
                   <button type="button" data-sheet-action="move-seen-reset" data-row="${index}" title="Did something new">Reset</button>` : ''}
                 </div>
               </div>`).join('')}
@@ -4250,6 +4338,20 @@ function attachSheetHandlers(card, sheet, idx) {
     });
   });
 
+  const attackTargetSelect = card.querySelector('[data-attack-target]');
+  if (attackTargetSelect) {
+    const refreshTargets = () => {
+      const s = getSheet();
+      if (s) fillAttackTargets(card, s);
+    };
+    refreshTargets();
+    attackTargetSelect.addEventListener('focus', refreshTargets);
+    attackTargetSelect.addEventListener('change', () => {
+      const customAc = card.querySelector('.attack-custom-ac');
+      if (customAc) customAc.hidden = attackTargetSelect.value !== 'custom';
+    });
+  }
+
   $$('[data-sheet-action]', card).forEach((btn) => {
     btn.addEventListener('click', () => {
       if (!canEditLive() || !requireUsername()) return;
@@ -4301,6 +4403,28 @@ function attachSheetHandlers(card, sheet, idx) {
       if (btn.dataset.sheetAction === 'style-delta') {
         const delta = Number(btn.dataset.delta) || 0;
         s.stylePoints = Math.max(0, (Number(s.stylePoints) || 0) + delta);
+        persist();
+        return;
+      }
+      if (btn.dataset.sheetAction === 'move-attack') {
+        const moveIndex = Number(btn.dataset.row);
+        const result = rollSignatureAttack(s, moveIndex, card);
+        if (!result) return;
+        const moveName = result.move.name || `Move ${moveIndex + 1}`;
+        const label = `${moveName} → ${result.target.name}`;
+        recordRoll({ character: s.name || s.player, label, sides: 100, die: result.die, rolls: result.rolls, modifier: result.modifier, total: result.total, detail: result.detail });
+        showDiceRoll({ sides: 100, die: result.die, rolls: result.rolls, modifier: result.modifier, total: result.total, label, rollDetail: result.detail });
+        const output = card.querySelector('[data-attack-result]');
+        if (output) {
+          output.textContent = result.damage > 0
+            ? `${moveName}: ${result.damage} damage to ${result.target.name}`
+            : `${moveName}: missed ${result.target.name}`;
+          output.classList.toggle('is-miss', result.damage <= 0);
+        }
+        const styleSelect = card.querySelector('[data-attack-style]');
+        if (styleSelect) styleSelect.value = '0';
+        const teamUpBox = card.querySelector('[data-attack-teamup]');
+        if (teamUpBox) teamUpBox.checked = false;
         persist();
         return;
       }
