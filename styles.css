@@ -1933,6 +1933,37 @@ button.danger { background: var(--blood); color: #fff; border-color: #3a0a0a; }
   font-size: 1rem;
   line-height: 1;
 }
+.attack-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 6px 10px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(138,106,31,0.4);
+  font-size: 0.78rem;
+}
+.attack-options-title { flex: 1 1 100%; font-weight: bold; }
+.attack-options label { display: flex; flex-direction: column; gap: 2px; font-weight: bold; }
+.attack-options select,
+.attack-options input[type="number"] {
+  margin: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.8rem;
+}
+.attack-options input[type="number"] { width: 70px; }
+.attack-options .attack-teamup { flex-direction: row; align-items: center; gap: 4px; }
+.attack-custom-ac[hidden] { display: none; }
+.attack-result {
+  flex: 1 1 100%;
+  font-size: 0.9rem;
+  font-weight: bold;
+  color: var(--rust);
+}
+.attack-result.is-miss { color: inherit; opacity: 0.75; }
+.digital-move-attack { font-weight: bold; }
 .style-points-rules { margin-top: 6px; font-size: 0.8rem; }
 .style-points-rules summary { cursor: pointer; font-weight: bold; }
 .style-points-rules ul { margin: 6px 0 0; padding-left: 18px; }
