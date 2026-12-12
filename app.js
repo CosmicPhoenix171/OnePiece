@@ -3276,6 +3276,8 @@ function makeEmptySheet() {
     ],
     // Flashback Power-Up (3 charges)
     flashback: 0,
+    // Style Points (earned for creative attacks)
+    stylePoints: 0,
     // Health
     maxHp: calculateMaxHp({ stats }),
     hp: calculateMaxHp({ stats }),
@@ -3326,8 +3328,10 @@ function normalizeSheet(pc) {
   merged.moves = moves.map(m => ({
     name: String(m?.name ?? ''),
     number: Number.isFinite(Number(m?.number)) ? Number(m.number) : 0,
-    desc: String(m?.desc ?? '')
+    desc: String(m?.desc ?? ''),
+    seen: Math.max(0, Math.trunc(Number(m?.seen) || 0)),
   }));
+  merged.stylePoints = Math.max(0, Math.trunc(Number(pc.stylePoints) || 0));
   const ds = pc.deathSaves || {};
   merged.deathSaves = {
     success: [0,1,2].map(i => Boolean(ds.success?.[i])),
@@ -3775,6 +3779,11 @@ function sheetValueAtPath(sheet, path) {
   return path.split('.').reduce((value, key) => value == null ? undefined : value[key], sheet);
 }
 
+function moveSeenLabel(seen) {
+  const repeats = Math.max(0, Number(seen) || 0);
+  return repeats ? `−${repeats * 10} to roll` : 'No penalty';
+}
+
 function refreshDigitalSheetValues(card, sheet) {
   $$('[data-sheet-path]', card).forEach((el) => {
     if (el === document.activeElement) return;
@@ -3784,6 +3793,13 @@ function refreshDigitalSheetValues(card, sheet) {
   });
   $$('[data-flashback-charge]', card).forEach((el, index) => {
     el.checked = index < clamp(Number(sheet.flashback) || 0, 0, 3);
+  });
+  $$('[data-style-points]', card).forEach((el) => {
+    el.textContent = String(Math.max(0, Number(sheet.stylePoints) || 0));
+  });
+  $$('[data-move-seen]', card).forEach((el) => {
+    const move = sheet.moves?.[Number(el.dataset.moveSeen)];
+    el.textContent = moveSeenLabel(move?.seen);
   });
   $$('[data-stat-score-display]', card).forEach((el) => {
     const score = sheet.stats[el.dataset.statScoreDisplay];
@@ -4005,12 +4021,36 @@ function renderSheetHtml(pc, idx) {
               <h3>Signature Moves</h3>
               ${canEdit ? '<button type="button" data-sheet-action="add-move">+ Add Move</button>' : ''}
             </div>
+            <div class="style-points">
+              <div class="style-points-counter">
+                <span class="style-points-label">Style Points</span>
+                ${canEdit ? '<button type="button" data-sheet-action="style-delta" data-delta="-1" aria-label="Spend a Style Point">−</button>' : ''}
+                <output data-style-points aria-live="polite">${esc(Math.max(0, Number(pc.stylePoints) || 0))}</output>
+                ${canEdit ? '<button type="button" data-sheet-action="style-delta" data-delta="1" aria-label="Add a Style Point">+</button>' : ''}
+              </div>
+              <details class="style-points-rules">
+                <summary>How Style Points work</summary>
+                <ul>
+                  <li><b>New idea:</b> +10 to your attack roll.</li>
+                  <li><b>The table loves it:</b> +20 to your attack roll.</li>
+                  <li><b>Seen it:</b> same move on the same enemy again = −10 each time. Do something new to reset it.</li>
+                  <li><b>Team-up:</b> two players describe one combo. +10 to each roll, and add the damage together.</li>
+                  <li><b>Earn a Style Point:</b> the GM gives one for the best move of the round.</li>
+                  <li><b>Spend a Style Point:</b> reroll one die, or refill one Flashback charge.</li>
+                </ul>
+              </details>
+            </div>
             <div class="digital-moves">${pc.moves.map((move, index) => `
               <div class="digital-move">
                 <input type="text" data-sheet-path="moves.${index}.name" value="${esc(move.name)}" placeholder="Name" aria-label="Move ${index + 1} name"${disabled} />
                 <input type="number" data-sheet-path="moves.${index}.number" value="${esc(move.number)}" placeholder="Number" aria-label="Move ${index + 1} number" step="1"${disabled} />
                 <textarea data-sheet-path="moves.${index}.desc" rows="2" placeholder="What it does" aria-label="Move ${index + 1} description"${disabled}>${esc(move.desc)}</textarea>
                 ${canEdit ? `<button type="button" class="danger digital-move-remove" data-sheet-action="remove-move" data-row="${index}" aria-label="Remove Move ${index + 1}">×</button>` : ''}
+                <div class="digital-move-seen">
+                  <span>Seen it: <output data-move-seen="${index}">${moveSeenLabel(move.seen)}</output></span>
+                  ${canEdit ? `<button type="button" data-sheet-action="move-seen" data-row="${index}" title="Used this move on the same enemy again">Used again</button>
+                  <button type="button" data-sheet-action="move-seen-reset" data-row="${index}" title="Did something new">Reset</button>` : ''}
+                </div>
               </div>`).join('')}
             </div>
           </section>
@@ -4258,8 +4298,22 @@ function attachSheetHandlers(card, sheet, idx) {
         showHpChangeToast(result.message, result.changeType);
         return;
       }
+      if (btn.dataset.sheetAction === 'style-delta') {
+        const delta = Number(btn.dataset.delta) || 0;
+        s.stylePoints = Math.max(0, (Number(s.stylePoints) || 0) + delta);
+        persist();
+        return;
+      }
+      if (btn.dataset.sheetAction === 'move-seen' || btn.dataset.sheetAction === 'move-seen-reset') {
+        const moveIndex = Number(btn.dataset.row);
+        const move = s.moves[moveIndex];
+        if (!move) return;
+        move.seen = btn.dataset.sheetAction === 'move-seen' ? (Number(move.seen) || 0) + 1 : 0;
+        persist();
+        return;
+      }
       if (btn.dataset.sheetAction === 'add-move') {
-        s.moves.push({ name: '', number: 0, desc: '' });
+        s.moves.push({ name: '', number: 0, desc: '', seen: 0 });
       } else if (btn.dataset.sheetAction === 'remove-move') {
         const moveIndex = Number(btn.dataset.row);
         if (!Number.isInteger(moveIndex) || moveIndex < 0 || moveIndex >= s.moves.length) return;
