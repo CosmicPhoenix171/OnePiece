@@ -4033,9 +4033,9 @@ function renderSheetHtml(pc, idx) {
                 <ul>
                   <li><b>New idea:</b> +10 to your attack roll.</li>
                   <li><b>The table loves it:</b> +20 to your attack roll.</li>
-                  <li><b>Seen it:</b> same move on the same enemy again = −10 each time. Do something new to reset it.</li>
+                  <li><b>Seen it:</b> using the same move again, on any enemy = −10 each time. Do something new to reset it.</li>
                   <li><b>Team-up:</b> two players describe one combo. +10 to each roll, and add the damage together.</li>
-                  <li><b>Earn a Style Point:</b> the GM gives one for the best move of the round.</li>
+                  <li><b>Earn a Style Point:</b> the GM gives one for the best move of the encounter.</li>
                   <li><b>Spend a Style Point:</b> reroll one die, or refill one Flashback charge.</li>
                 </ul>
               </details>
@@ -4048,7 +4048,7 @@ function renderSheetHtml(pc, idx) {
                 ${canEdit ? `<button type="button" class="danger digital-move-remove" data-sheet-action="remove-move" data-row="${index}" aria-label="Remove Move ${index + 1}">×</button>` : ''}
                 <div class="digital-move-seen">
                   <span>Seen it: <output data-move-seen="${index}">${moveSeenLabel(move.seen)}</output></span>
-                  ${canEdit ? `<button type="button" data-sheet-action="move-seen" data-row="${index}" title="Used this move on the same enemy again">Used again</button>
+                  ${canEdit ? `<button type="button" data-sheet-action="move-seen" data-row="${index}" title="Used this move again, on any enemy">Used again</button>
                   <button type="button" data-sheet-action="move-seen-reset" data-row="${index}" title="Did something new">Reset</button>` : ''}
                 </div>
               </div>`).join('')}
